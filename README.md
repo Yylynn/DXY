@@ -1,6 +1,6 @@
-﻿# DXY V4 最终报告与历史回放
+﻿# DXY V4
 
-本包对应原版 V4，采用 eng5 InvVol_3Y、A3+D3 ens50 的 20 日峰谷预警、H5d、R2a_Soft 与 Vol_L1。预测日截至 2026-10-16。
+本包采用 eng5 InvVol_3Y、A3+D3 ens50 的 20 日峰谷预警、H5d、R2a_Soft 与 Vol_L1。预测日截至 2026-10-16。
 
 ## 回放与研究流程
 
