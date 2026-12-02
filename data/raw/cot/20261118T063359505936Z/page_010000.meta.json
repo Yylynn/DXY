@@ -1,0 +1,8 @@
+{
+  "source_url": "https://publicreporting.cftc.gov/resource/gpe5-46if.json?%24where=cftc_contract_market_code+in+%28%27082744%27%2C%27090741%27%2C%27092741%27%2C%27096742%27%2C%27097741%27%2C%27098662%27%2C%27099741%27%2C%27102741%27%2C%27112741%27%2C%27122741%27%2C%27232741%27%2C%27299661%27%2C%27399741%27%29+AND+futonly_or_combined%3D%27FutOnly%27+AND+report_date_as_yyyy_mm_dd+%3C%3D+%272026-11-10T00%3A00%3A00.000%27&%24order=cftc_contract_market_code%2Creport_date_as_yyyy_mm_dd%2Cid&%24limit=1000&%24offset=10000",
+  "source_page": "https://publicreporting.cftc.gov/Commitments-of-Traders/TFF-Futures-Only/gpe5-46if",
+  "retrieved_at": "2026-11-18T06:37:15.844384+00:00",
+  "sha256": "43a752be2ba66aa2e33b198a915b51bf9ea66ae30c992871f14408d91b5dcf6b",
+  "rows": 104,
+  "report_type": "TFF Futures Only"
+}

@@ -1,0 +1,413 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><title>DXY V4</title><link rel="stylesheet" href="print.css"><body><h1 id="美元指数-v4">美元指数 V4</h1>
+<p>V4 将五组宏观因子（E1–E5）合成为美元方向信号 eng5，用于决定每日新仓方向，以峰谷模型判断当前价格趋势是否接近拐点。上涨趋势中预警峰值时减多仓，下跌趋势中预警谷值时减空仓。本文采用 InvVol_3Y、ens50、H5d、R2a_Soft 与 Vol_L1 的组合。</p>
+<h2 id="数据处理">1　数据处理</h2>
+<p>以 DXY 交易日为主日历。OAS、各国经济意外指数（CESI）及两年期收益率分别在源序列上滞后一个有效观测，再向前填充对齐。股票先填充价格、计算相对收益，再整体滞后一日。EURIBOR 先对齐并填充到 DXY 日历，再滞后一日。不同市场的节假日使这些顺序存在实际差异。</p>
+<p>周频变化先按周计算，再按生效日映射至交易日。NFCI 和欧元、日元 COT 持仓的基准延迟为 <strong>7 个自然日</strong>，COT 对历史延期发布另作日期修正。美国银行工商业贷款延迟 <strong>10 个自然日</strong>。两个生效日之间沿用上次有效值。</p>
+<table>
+<colgroup>
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+<col style="width: 25%" />
+</colgroup>
+<thead>
+<tr>
+<th>因子组</th>
+<th>原始因子</th>
+<th>构造</th>
+<th>对美元指数方向</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>E1</td>
+<td>eq_us_eu_ewm20</td>
+<td>美股对数收益减去德国 DAX 与法国 CAC40 对数收益的均值，再按下文平滑</td>
+<td>＋，美国股票相对走强</td>
+</tr>
+<tr>
+<td>E1</td>
+<td>cesi_rel_dxy_lvl</td>
+<td>美国 CESI 减去 0.8 倍欧元区 CESI 与 0.2 倍日本 CESI</td>
+<td>＋，美国经济数据相对更超预期</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>oas_7_10_d20</td>
+<td>美国 7–10 年期企业债期权调整利差的 20 个交易日变化</td>
+<td>＋，信用压力上升，提高美元避险方向得分</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>nfci_d4w</td>
+<td>美国全国金融状况指数本周值减四周前值</td>
+<td>＋，美国金融条件收紧</td>
+</tr>
+<tr>
+<td>E2</td>
+<td>rate_d20</td>
+<td>美德、美日两年期利差加权后的 20 个交易日变化</td>
+<td>＋，美元相对利率优势扩大</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>cot_eur_lev_rank52</td>
+<td>欧元杠杆基金净持仓占比的历史分位</td>
+<td>−，相对偏多欧元对应美元偏空</td>
+</tr>
+<tr>
+<td>E3</td>
+<td>cot_jpy_lev_rank52</td>
+<td>日元杠杆基金净持仓占比的历史分位</td>
+<td>−，相对偏多日元对应美元偏空</td>
+</tr>
+<tr>
+<td>E4</td>
+<td>bank_005_pct4w</td>
+<td>美国商业银行工商业贷款余额 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>B</mi><mi>w</mi></msub><mi>/</mi><msub><mi>B</mi><mrow><mi>w</mi><mo>−</mo><mn>4</mn></mrow></msub><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">B_w/B_{w-4}-1</annotation></semantics></math></td>
+<td>＋，以贷款扩张衡量美国信贷活动</td>
+</tr>
+<tr>
+<td>E5</td>
+<td>euribor_1m_d20</td>
+<td>1 个月 EURIBOR 的 20 个交易日变化</td>
+<td>＋，欧洲短端利率上行在本模型中增加美元得分</td>
+</tr>
+</tbody>
+</table>
+<h2 id="eng5-宏观因子">2　eng5 宏观因子</h2>
+<h3 id="历史-rms-标准化软压缩">历史 RMS 标准化＋软压缩</h3>
+<ol type="1">
+<li>将当天因子值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>x</mi><mi>t</mi></msub><annotation encoding="application/x-tex">x_t</annotation></semantics></math>，经济中性点 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>b</mi><annotation encoding="application/x-tex">b</annotation></semantics></math>，因子方向 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>s</mi><annotation encoding="application/x-tex">s</annotation></semantics></math>，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>u</mi><mi>t</mi></msub><mo>=</mo><mi>s</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mi>t</mi></msub><mo>−</mo><mi>b</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">u_t=s(x_t-b)</annotation></semantics></math>。两个 COT 因子的中性点为 0.5，其余因子为 0。</li>
+<li><strong>标准化</strong>将当天的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>u</mi><mi>t</mi></msub><annotation encoding="application/x-tex">u_t</annotation></semantics></math> 除以此前 1,260 个交易日（五年）的均方根，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>z</mi><mi>t</mi></msub><mo>=</mo><msub><mi>u</mi><mi>t</mi></msub><mi>/</mi><msqrt><mrow><msub><mrow><mi mathvariant="normal">mean</mi><mo>&#8289;</mo></mrow><mrow><mi>j</mi><mo>=</mo><mn>1</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>1260</mn></mrow></msub><mo stretchy="false" form="prefix">(</mo><msubsup><mi>u</mi><mrow><mi>t</mi><mo>−</mo><mi>j</mi></mrow><mn>2</mn></msubsup><mo stretchy="false" form="postfix">)</mo></mrow></msqrt></mrow><annotation encoding="application/x-tex">z_t=u_t/\sqrt{\operatorname{mean}_{j=1,\dots,1260}(u_{t-j}^2)}</annotation></semantics></math>。计算至少需要 252 个有效历史值。</li>
+<li><strong>软压缩</strong> 对标准化后的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>z</mi><mi>t</mi></msub><annotation encoding="application/x-tex">z_t</annotation></semantics></math> 取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>h</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>z</mi><mi>t</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>=</mo><mn>3</mn><mrow><mi mathvariant="normal">tanh</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>z</mi><mi>t</mi></msub><mi>/</mi><mn>3</mn><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">h(z_t)=3\tanh(z_t/3)</annotation></semantics></math>，得到最终得分 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mi>t</mi></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><mi>u</mi><msub><mo stretchy="false" form="postfix">)</mo><mi>t</mi></msub><mo>=</mo><mi>h</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>z</mi><mi>t</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F_t=T(u)_t=h(z_t)</annotation></semantics></math>。较小的值基本保留，较大的正负值逐渐趋近于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>+</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">+3</annotation></semantics></math> 或 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>−</mi><mn>3</mn></mrow><annotation encoding="application/x-tex">-3</annotation></semantics></math>。</li>
+</ol>
+<p>下文用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 表示 DXY 交易日，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>w</mi><annotation encoding="application/x-tex">w</annotation></semantics></math> 表示原始数据的观测周。<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>T</mi><annotation encoding="application/x-tex">T</annotation></semantics></math> 表示上式的“历史 RMS 标准化＋软压缩”。所有因子得分均按同一方向解读：正分支持做多美元，负分支持做空美元。</p>
+<h3 id="e1-股票表现与经济预期">E1　股票表现与经济预期</h3>
+<ul>
+<li><strong>股票因子 · eq_us_eu_ewm20</strong>
+<ul>
+<li>标普 500、德国 DAX 和法国 CAC40 的日度指数点位。欧洲股票组合中，德国和法国各占一半。</li>
+<li>先向前填充指数点位 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>P</mi><annotation encoding="application/x-tex">P</annotation></semantics></math>，分别计算日对数收益 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>r</mi><mi>t</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>P</mi><mi>t</mi></msub><mi>/</mi><msub><mi>P</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">r_t=\ln(P_t/P_{t-1})</annotation></semantics></math>。取美股收益减去德法平均收益，整体滞后一日，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>a</mi><mi>t</mi></msub><mo>=</mo><msubsup><mi>r</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow><mrow><mi>S</mi><mi>P</mi><mn>500</mn></mrow></msubsup><mo>−</mo><mo stretchy="false" form="prefix">(</mo><msubsup><mi>r</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow><mrow><mi>D</mi><mi>A</mi><mi>X</mi></mrow></msubsup><mo>+</mo><msubsup><mi>r</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow><mrow><mi>C</mi><mi>A</mi><mi>C</mi><mn>40</mn></mrow></msubsup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn></mrow><annotation encoding="application/x-tex">a_t=r^{SP500}_{t-1}-(r^{DAX}_{t-1}+r^{CAC40}_{t-1})/2</annotation></semantics></math>。</li>
+<li>用此前 60 个交易日 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>a</mi><annotation encoding="application/x-tex">a</annotation></semantics></math> 的样本标准差 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>σ</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><annotation encoding="application/x-tex">\sigma_{t-1}</annotation></semantics></math> 调整当日振幅。先软压缩，再做跨度为 20 日的指数加权平均，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mrow><mi>e</mi><mi>q</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>=</mo><msqrt><mn>20</mn></msqrt><mspace width="0.167em"></mspace><msub><mrow><mi mathvariant="normal">E</mi><mi mathvariant="normal">W</mi><mi mathvariant="normal">M</mi></mrow><mn>20</mn></msub><mo stretchy="false" form="prefix">[</mo><mi>h</mi><mo stretchy="false" form="prefix">(</mo><mi>a</mi><mi>/</mi><mi>σ</mi><mo stretchy="false" form="postfix">)</mo><msub><mo stretchy="false" form="postfix">]</mo><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">x_{eq,t}=\sqrt{20}\,\mathrm{EWM}_{20}[h(a/\sigma)]_t</annotation></semantics></math>。最后取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi>e</mi><mi>q</mi></mrow></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mrow><mi>e</mi><mi>q</mi></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F_{eq}=T(x_{eq})</annotation></semantics></math>。美股持续跑赢德法股市时，这一项偏正。</li>
+</ul></li>
+<li><strong>经济意外因子 · cesi_rel_dxy_lvl</strong>
+<ul>
+<li>花旗美国、欧洲和日本经济意外指数（CESI）的日度水平，分别记为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>I</mi><mrow><mi>U</mi><mi>S</mi></mrow></msub><mo>,</mo><msub><mi>I</mi><mrow><mi>E</mi><mi>U</mi></mrow></msub><mo>,</mo><msub><mi>I</mi><mrow><mi>J</mi><mi>P</mi></mrow></msub></mrow><annotation encoding="application/x-tex">I_{US},I_{EU},I_{JP}</annotation></semantics></math>。各自滞后一个有效观测，再对齐 DXY 交易日。</li>
+<li><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mrow><mi>c</mi><mi>e</mi><mi>s</mi><mi>i</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>=</mo><msub><mi>I</mi><mrow><mi>U</mi><mi>S</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>−</mo><mn>0.8</mn><msub><mi>I</mi><mrow><mi>E</mi><mi>U</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>−</mo><mn>0.2</mn><msub><mi>I</mi><mrow><mi>J</mi><mi>P</mi><mo>,</mo><mi>t</mi></mrow></msub></mrow><annotation encoding="application/x-tex">x_{cesi,t}=I_{US,t}-0.8I_{EU,t}-0.2I_{JP,t}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi>c</mi><mi>e</mi><mi>s</mi><mi>i</mi></mrow></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>x</mi><mrow><mi>c</mi><mi>e</mi><mi>s</mi><mi>i</mi></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F_{cesi}=T(x_{cesi})</annotation></semantics></math>。美国经济数据相对市场预期的表现越强于欧日，这一项越偏正。</li>
+</ul></li>
+<li>先分别计算上述两个得分，再等权平均，最后对平均值做一次组级标准化与软压缩：</li>
+</ul>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mn>1</mn></msub><mo>=</mo><mi>T</mi><mspace width="-0.167em"></mspace><mrow><mo stretchy="true" form="prefix">(</mo><mfrac><mrow><msub><mi>F</mi><mrow><mi>e</mi><mi>q</mi></mrow></msub><mo>+</mo><msub><mi>F</mi><mrow><mi>c</mi><mi>e</mi><mi>s</mi><mi>i</mi></mrow></msub></mrow><mn>2</mn></mfrac><mo stretchy="true" form="postfix">)</mo></mrow><mi>.</mi></mrow><annotation encoding="application/x-tex">
+E_1=T\!\left(\frac{F_{eq}+F_{cesi}}{2}\right).
+</annotation></semantics></math></p>
+<h3 id="e2-信用条件与美外利差">E2　信用条件与美外利差</h3>
+<h4 id="信用分支">信用分支</h4>
+<ul>
+<li><strong>企业信用利差因子 · oas_7_10_d20</strong>　将美国 7–10 年期企业债期权调整利差（OAS，字段 credit_012）滞后一个观测日并对齐交易日，取其 20 日变化，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi>o</mi><mi>a</mi><mi>s</mi></mrow></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><mi>O</mi><mi>A</mi><msub><mi>S</mi><mi>t</mi></msub><mo>−</mo><mi>O</mi><mi>A</mi><msub><mi>S</mi><mrow><mi>t</mi><mo>−</mo><mn>20</mn></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F_{oas}=T(OAS_t-OAS_{t-20})</annotation></semantics></math>。利差走阔表示信用压力上升，该因子得正分。</li>
+<li><strong>金融条件因子 · nfci_d4w</strong>　用美国全国金融状况指数（NFCI）计算四周变化 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>w</mi></msub><mo>=</mo><mi>N</mi><mi>F</mi><mi>C</mi><msub><mi>I</mi><mi>w</mi></msub><mo>−</mo><mi>N</mi><mi>F</mi><mi>C</mi><msub><mi>I</mi><mrow><mi>w</mi><mo>−</mo><mn>4</mn></mrow></msub></mrow><annotation encoding="application/x-tex">x_w=NFCI_w-NFCI_{w-4}</annotation></semantics></math>。将生效日后移 7 个自然日，再向前填充至交易日，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi>n</mi><mi>f</mi><mi>c</mi><mi>i</mi></mrow></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F_{nfci}=T(x)</annotation></semantics></math>。金融条件收紧时，该因子得正分。</li>
+</ul>
+<p>两个因子等权平均后，再做一次 RMS 标准化与软压缩，得到信用分支得分 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>C</mi><mi>t</mi></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>F</mi><mrow><mi>o</mi><mi>a</mi><mi>s</mi></mrow></msub><mo>+</mo><msub><mi>F</mi><mrow><mi>n</mi><mi>f</mi><mi>c</mi><mi>i</mi></mrow></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn><msub><mo stretchy="false" form="postfix">]</mo><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">C_t=T[(F_{oas}+F_{nfci})/2]_t</annotation></semantics></math>。</p>
+<h4 id="相对利率分支">相对利率分支</h4>
+<ul>
+<li><strong>相对利率因子 · rate_d20</strong>　取美国、德国、日本两年期国债收益率 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>U</mi><mi>t</mi></msub><mo>,</mo><msub><mi>D</mi><mi>t</mi></msub><mo>,</mo><msub><mi>J</mi><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">U_t,D_t,J_t</annotation></semantics></math>，各自滞后一个有效观测并对齐交易日。美德利差占 80%，美日利差占 20%，加权利差为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mi>t</mi></msub><mo>=</mo><mn>0.8</mn><mo stretchy="false" form="prefix">(</mo><msub><mi>U</mi><mi>t</mi></msub><mo>−</mo><msub><mi>D</mi><mi>t</mi></msub><mo stretchy="false" form="postfix">)</mo><mo>+</mo><mn>0.2</mn><mo stretchy="false" form="prefix">(</mo><msub><mi>U</mi><mi>t</mi></msub><mo>−</mo><msub><mi>J</mi><mi>t</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">S_t=0.8(U_t-D_t)+0.2(U_t-J_t)</annotation></semantics></math>。取其 20 日变化得到分支得分 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>R</mi><mi>t</mi></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><msub><mi>S</mi><mi>t</mi></msub><mo>−</mo><msub><mi>S</mi><mrow><mi>t</mi><mo>−</mo><mn>20</mn></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">R_t=T(S_t-S_{t-20})</annotation></semantics></math>。美国相对德日的利差扩大时，该分支得正分。</li>
+</ul>
+<h4 id="两条分支的合成">两条分支的合成</h4>
+<p>模型在低息环境中更侧重信用压力所反映的美元避险需求，在高息环境中更侧重美外利差变化所反映的相对收益优势。为使权重随利率环境连续变化，用美国两年期国债收益率水平 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>U</mi><mi>t</mi></msub><annotation encoding="application/x-tex">U_t</annotation></semantics></math> 计算相对利率分支的权重 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>g</mi><mi>t</mi></msub><annotation encoding="application/x-tex">g_t</annotation></semantics></math>，信用分支取其余权重：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>g</mi><mi>t</mi></msub><mo>=</mo><mfrac><mn>1</mn><mrow><mn>1</mn><mo>+</mo><mrow><mi mathvariant="normal">exp</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">[</mo><mi>−</mi><mn>2</mn><mo stretchy="false" form="prefix">(</mo><msub><mi>U</mi><mi>t</mi></msub><mo>−</mo><mn>2</mn><mo stretchy="false" form="postfix">)</mo><mo stretchy="false" form="postfix">]</mo></mrow></mfrac><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>E</mi><mrow><mn>2</mn><mo>,</mo><mi>t</mi></mrow></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>−</mo><msub><mi>g</mi><mi>t</mi></msub><mo stretchy="false" form="postfix">)</mo><msub><mi>C</mi><mi>t</mi></msub><mo>+</mo><msub><mi>g</mi><mi>t</mi></msub><msub><mi>R</mi><mi>t</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
+g_t=\frac{1}{1+\exp[-2(U_t-2)]},\qquad E_{2,t}=(1-g_t)C_t+g_tR_t.
+</annotation></semantics></math></p>
+<p><math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>U</mi><mi>t</mi></msub><annotation encoding="application/x-tex">U_t</annotation></semantics></math> 按百分数计。美债收益率为 2% 时，两条分支各占一半；低于 2% 时信用分支占比更高，高于 2% 时相对利率分支占比更高。</p>
+<h3 id="e3-外汇期货持仓">E3　外汇期货持仓</h3>
+<ul>
+<li><strong>欧元因子 · cot_eur_lev_rank52</strong>：取 COT 持仓报告中欧元期货杠杆基金每周的净持仓占比（net_share）。将当周与此前 52 周共 53 个观测从低到高排名，并列值取平均秩。设当周秩为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>r</mi><mrow><mi>E</mi><mi>U</mi><mi>R</mi><mo>,</mo><mi>w</mi></mrow></msub><annotation encoding="application/x-tex">r_{EUR,w}</annotation></semantics></math>，则分位 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mrow><mi>E</mi><mi>U</mi><mi>R</mi><mo>,</mo><mi>w</mi></mrow></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>r</mi><mrow><mi>E</mi><mi>U</mi><mi>R</mi><mo>,</mo><mi>w</mi></mrow></msub><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>52</mn></mrow><annotation encoding="application/x-tex">p_{EUR,w}=(r_{EUR,w}-1)/52</annotation></semantics></math>。按发布延迟对齐交易日后，得分为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi>E</mi><mi>U</mi><mi>R</mi></mrow></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><mn>0.5</mn><mo>−</mo><msub><mi>p</mi><mrow><mi>E</mi><mi>U</mi><mi>R</mi></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F_{EUR}=T(0.5-p_{EUR})</annotation></semantics></math>。欧元净多仓占比在自身历史中越高，美元得分越偏负。</li>
+<li><strong>日元因子 · cot_jpy_lev_rank52</strong>：取日元期货杠杆基金每周的净持仓占比，在日元自身的 53 周序列中排名。按相同生效日规则对齐，取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mrow><mi>J</mi><mi>P</mi><mi>Y</mi><mo>,</mo><mi>w</mi></mrow></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>r</mi><mrow><mi>J</mi><mi>P</mi><mi>Y</mi><mo>,</mo><mi>w</mi></mrow></msub><mo>−</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>52</mn></mrow><annotation encoding="application/x-tex">p_{JPY,w}=(r_{JPY,w}-1)/52</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>F</mi><mrow><mi>J</mi><mi>P</mi><mi>Y</mi></mrow></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><mn>0.5</mn><mo>−</mo><msub><mi>p</mi><mrow><mi>J</mi><mi>P</mi><mi>Y</mi></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">F_{JPY}=T(0.5-p_{JPY})</annotation></semantics></math>。两个币种分别排名，各以 0.5 为中性点。</li>
+<li>欧元与日元持仓得分各占一半，再进行组级处理，得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mn>3</mn></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">[</mo><mo stretchy="false" form="prefix">(</mo><msub><mi>F</mi><mrow><mi>E</mi><mi>U</mi><mi>R</mi></mrow></msub><mo>+</mo><msub><mi>F</mi><mrow><mi>J</mi><mi>P</mi><mi>Y</mi></mrow></msub><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">E_3=T[(F_{EUR}+F_{JPY})/2]</annotation></semantics></math>。</li>
+</ul>
+<h3 id="e4-美国银行信贷">E4　美国银行信贷</h3>
+<ul>
+<li><strong>美国银行工商业贷款四周增长率 · bank_005_pct4w</strong>　使用美国商业银行工商业贷款周度余额 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>B</mi><mi>w</mi></msub><annotation encoding="application/x-tex">B_w</annotation></semantics></math>（bank_005）。</li>
+<li>先计算四周增长率 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>w</mi></msub><mo>=</mo><msub><mi>B</mi><mi>w</mi></msub><mi>/</mi><msub><mi>B</mi><mrow><mi>w</mi><mo>−</mo><mn>4</mn></mrow></msub><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">x_w=B_w/B_{w-4}-1</annotation></semantics></math>，将生效日后移 10 个自然日并向前填充到交易日。贷款余额增长时，因子得正分。</li>
+<li>本组只有一个因子，直接取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mn>4</mn></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">E_4=T(x)</annotation></semantics></math>。</li>
+</ul>
+<h3 id="e5-欧洲短端利率">E5　欧洲短端利率</h3>
+<ul>
+<li><strong>欧元银行间同业拆借利率的 20 日变化 · euribor_1m_d20</strong>　使用 1 个月期限的 EURIBOR 日度利率。先向前填充并对齐 DXY 日历，再滞后一个交易日，记为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>L</mi><mi>t</mi></msub><annotation encoding="application/x-tex">L_t</annotation></semantics></math>。</li>
+<li>计算 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>t</mi></msub><mo>=</mo><msub><mi>L</mi><mi>t</mi></msub><mo>−</mo><msub><mi>L</mi><mrow><mi>t</mi><mo>−</mo><mn>20</mn></mrow></msub></mrow><annotation encoding="application/x-tex">x_t=L_t-L_{t-20}</annotation></semantics></math>。模型采用正方向，因此即使利率水平低于零，只要比 20 个交易日前上升，该项也会得正分。</li>
+<li>本组只有一个因子，直接取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>E</mi><mn>5</mn></msub><mo>=</mo><mi>T</mi><mo stretchy="false" form="prefix">(</mo><mi>x</mi><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">E_5=T(x)</annotation></semantics></math>。</li>
+</ul>
+<p>候选因子：<strong>BTP–Bund</strong>（意德十年期国债利差的 20 日变化），<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>S</mi><mi>t</mi></msub><mo>=</mo><msubsup><mi>y</mi><mrow><mn>10</mn><mi>Y</mi><mo>,</mo><mi>t</mi></mrow><mrow><mi>I</mi><mi>T</mi></mrow></msubsup><mo>−</mo><msubsup><mi>y</mi><mrow><mn>10</mn><mi>Y</mi><mo>,</mo><mi>t</mi></mrow><mrow><mi>D</mi><mi>E</mi></mrow></msubsup></mrow><annotation encoding="application/x-tex">S_t=y^{IT}_{10Y,t}-y^{DE}_{10Y,t}</annotation></semantics></math>，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>x</mi><mi>t</mi></msub><mo>=</mo><msub><mi>S</mi><mi>t</mi></msub><mo>−</mo><msub><mi>S</mi><mrow><mi>t</mi><mo>−</mo><mn>20</mn></mrow></msub></mrow><annotation encoding="application/x-tex">x_t=S_t-S_{t-20}</annotation></semantics></math>（收益率按可用日滞后对齐，利差走阔计美元正分）。2012–2022 年作为第六组等权加入后，V4 扣费年化收益由 5.41% 升至 6.19%，夏普由 1.04 升至 1.20，最大回撤由 −8.28% 扩大至 −9.14%。</p>
+<h3 id="合成信号">合成信号</h3>
+<p>五组因子的得分虽然都以正负表示美元方向，但各组平时的振幅不同。直接取平均，平时振幅较大的组就更容易主导合成方向。因此，先衡量每组今天的得分相当于自身历史振幅的多少倍，让五组信号在可比尺度上等权参与，再限制单组极端值对总分的影响。</p>
+<p><strong>InvVol_3Y。</strong> 以第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>i</mi><annotation encoding="application/x-tex">i</annotation></semantics></math> 组此前 756 个交易日的得分计算均方根 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>q</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow></msub><annotation encoding="application/x-tex">q_{i,t}</annotation></semantics></math>（至少 126 个有效值）。将当日得分 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>E</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow></msub><annotation encoding="application/x-tex">E_{i,t}</annotation></semantics></math> 除以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>q</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow></msub><annotation encoding="application/x-tex">q_{i,t}</annotation></semantics></math>，把结果限制在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>−</mi><mn>3</mn><mo>,</mo><mn>3</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[-3,3]</annotation></semantics></math>，最后对五组取算术平均：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>q</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>=</mo><msqrt><mrow><msub><mrow><mi mathvariant="normal">mean</mi><mo>&#8289;</mo></mrow><mrow><mi>j</mi><mo>=</mo><mn>1</mn><mo>,</mo><mi>…</mi><mo>,</mo><mn>756</mn></mrow></msub><msubsup><mi>E</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi><mo>−</mo><mi>j</mi></mrow><mn>2</mn></msubsup></mrow></msqrt><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>G</mi><mi>t</mi></msub><mo>=</mo><mfrac><mn>1</mn><mn>5</mn></mfrac><munderover><mo>∑</mo><mrow><mi>i</mi><mo>=</mo><mn>1</mn></mrow><mn>5</mn></munderover><mrow><mi mathvariant="normal">clip</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>E</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow></msub><mi>/</mi><msub><mi>q</mi><mrow><mi>i</mi><mo>,</mo><mi>t</mi></mrow></msub><mo>,</mo><mi>−</mi><mn>3</mn><mo>,</mo><mn>3</mn><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+q_{i,t}=\sqrt{\operatorname{mean}_{j=1,\ldots,756}E_{i,t-j}^2},\qquad
+G_t=\frac15\sum_{i=1}^{5}\operatorname{clip}(E_{i,t}/q_{i,t},-3,3).
+</annotation></semantics></math></p>
+<p>第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 日收盘后，用 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mi>t</mi></msub><annotation encoding="application/x-tex">G_t</annotation></semantics></math> 的符号确定新分仓方向，并结合当天的峰谷预警和波动率确定目标仓位。回测按下一交易日（<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">t+1</annotation></semantics></math>）的收盘价执行调仓，新仓从 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">t+1</annotation></semantics></math> 收盘至 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>+</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">t+2</annotation></semantics></math> 收盘开始计收益。若 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>G</mi><mi>t</mi></msub><annotation encoding="application/x-tex">G_t</annotation></semantics></math> 为零或缺失，则跳过该笔新仓。</p>
+<figure>
+<img src="v4/outputs/eng5_contributions.png" alt="图 1" />
+<figcaption aria-hidden="true">图 1</figcaption>
+</figure>
+<p><strong>图 1</strong>　美国两年期国债收益率决定 E2 内部给美外利差变化的权重，其余权重给信用分支。两条曲线分别展示同一个平滑切换规则的输入（左轴）和输出（右轴）。热图每列为一个交易日，红色支持做多美元，蓝色支持做空；五行贡献之和为当日 eng5 得分。例如 2022-01-24 的 E5 为红色：滞后对齐后的 1 个月 EURIBOR 从 20 个交易日前的 -0.643% 升至 -0.559%，正向计分。</p>
+<p><strong>逐年方向预测表现。</strong> 以信号日归年，按下一交易日收盘至第 21 个交易日收盘的收益方向评分。基准为同批日期始终预测上涨的准确率。2026 年的信号截至 10 月 16 日，标签使用其后已实现的收益。</p>
+<figure>
+<img src="v4/outputs/v4_direction_yearly.png" alt="eng5 逐年方向准确率" />
+<figcaption aria-hidden="true">eng5 逐年方向准确率</figcaption>
+</figure>
+<h2 id="峰谷识别">3　峰谷识别</h2>
+<h3 id="dxy-小波分解">DXY 小波分解</h3>
+<ol type="1">
+<li><p><strong>取最近 64 个日收益</strong> 以 DXY 收盘价 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>P</mi><mi>t</mi></msub><annotation encoding="application/x-tex">P_t</annotation></semantics></math> 计算第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 日的对数收益 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>r</mi><mi>t</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">ln</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>P</mi><mi>t</mi></msub><mi>/</mi><msub><mi>P</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">r_t=\ln(P_t/P_{t-1})</annotation></semantics></math>。每个交易日收盘后，取最近 64 个日收益 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>r</mi><mrow><mi>t</mi><mo>−</mo><mn>63</mn></mrow></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mi>r</mi><mi>t</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(r_{t-63},\ldots,r_t)</annotation></semantics></math> 作为当天的窗口。</p></li>
+<li><p><strong>重构低频收益 A3</strong> 对这 64 个日收益做 Daubechies-2（<code>db2</code>）小波的三级离散小波分解，并在序列两端采用对称延拓（Symmetric Padding）以缓解边界效应。第一级拆分为低频近似系数 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mn>1</mn></msub><annotation encoding="application/x-tex">A_1</annotation></semantics></math> 和高频细节系数 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>D</mi><mn>1</mn></msub><annotation encoding="application/x-tex">D_1</annotation></semantics></math>，第二级将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mn>1</mn></msub><annotation encoding="application/x-tex">A_1</annotation></semantics></math> 拆分为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>A</mi><mn>2</mn></msub><mo>,</mo><msub><mi>D</mi><mn>2</mn></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(A_2,D_2)</annotation></semantics></math>，第三级将 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mn>2</mn></msub><annotation encoding="application/x-tex">A_2</annotation></semantics></math> 拆分为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>A</mi><mn>3</mn></msub><mo>,</mo><msub><mi>D</mi><mn>3</mn></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(A_3,D_3)</annotation></semantics></math>，最终得到 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mn>3</mn></msub><mo>,</mo><msub><mi>D</mi><mn>3</mn></msub><mo>,</mo><msub><mi>D</mi><mn>2</mn></msub><mo>,</mo><msub><mi>D</mi><mn>1</mn></msub></mrow><annotation encoding="application/x-tex">A_3,D_3,D_2,D_1</annotation></semantics></math> 四组系数。 为滤除短周期波动噪音，策略仅保留 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>A</mi><mn>3</mn></msub><annotation encoding="application/x-tex">A_3</annotation></semantics></math>，将三层细节系数全部置零，再通过逆离散小波变换（IDWT）还原到 64 日时间轴。这样得到的 64 个低频收益估计与窗口内的交易日一一对应。</p></li>
+<li><p><strong>末端取值</strong> 在第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 日的窗口中，只取第 64 个低频收益估计，记作 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>t</mi></msub><annotation encoding="application/x-tex">a_t</annotation></semantics></math>。次日收盘后，窗口前移至 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>r</mi><mrow><mi>t</mi><mo>−</mo><mn>62</mn></mrow></msub><mo>,</mo><mi>…</mi><mo>,</mo><msub><mi>r</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">(r_{t-62},\ldots,r_{t+1})</annotation></semantics></math>，重新分解与重构，只追加新的末端值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><annotation encoding="application/x-tex">a_{t+1}</annotation></semantics></math>。</p></li>
+<li><p><strong>累加得到 A3 趋势曲线</strong> 将起点设为零。自首个有效交易日 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>t</mi><mn>0</mn></msub><annotation encoding="application/x-tex">t_0</annotation></semantics></math> 起，每天在昨天的累计值上加上今天的 A3 低频对数收益 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>t</mi></msub><annotation encoding="application/x-tex">a_t</annotation></semantics></math>，即 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>c</mi><mi>t</mi></msub><mo>=</mo><msub><mi>c</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>+</mo><msub><mi>a</mi><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">c_t=c_{t-1}+a_t</annotation></semantics></math>。把每天的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>c</mi><mi>t</mi></msub><annotation encoding="application/x-tex">c_t</annotation></semantics></math> 连起来，就是图 3 上方用于寻找峰谷的蓝线。若初始净值为 1，对应的 A3 净值为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>N</mi><mi>t</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">exp</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><msub><mi>c</mi><mi>t</mi></msub><mo stretchy="false" form="postfix">)</mo></mrow><annotation encoding="application/x-tex">N_t=\exp(c_t)</annotation></semantics></math>。</p></li>
+<li><p><strong>确定监测方向</strong> 连续两天 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>a</mi><mi>t</mi></msub><annotation encoding="application/x-tex">a_t</annotation></semantics></math> 为正，A3 状态切换为上涨，监测峰；连续两天为负，切换为下跌，监测谷。其余日期沿用最近一次确认的状态。</p></li>
+</ol>
+<figure>
+<img src="v4/outputs/wavelet_nav_2023.png" alt="2023 年 DXY 与四个小波分量净值" />
+<figcaption aria-hidden="true">2023 年 DXY 与四个小波分量净值</figcaption>
+</figure>
+<p><strong>图 2　DXY 收盘价与小波分量净值。</strong> 与下文峰谷示例同取 2023 年，所有曲线在首日归一为 1。上图对照 DXY 与用于识别峰谷的 A3，下图展示三个细节分量 D3、D2、D1 的累计净值。每日四个分量的对数收益相加还原 DXY 对数收益，因此四条分量净值逐日相乘，可还原归一化的 DXY 收盘价。</p>
+<h3 id="dxy-峰谷识别independent_outcomes">DXY 峰谷识别（independent_outcomes）</h3>
+<p>先估计 A3 趋势曲线通常在 5 个交易日内变动多少。对截至昨日的最近 252 个交易日，逐日计算 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">|</mo><msub><mi>c</mi><mi>j</mi></msub><mo>−</mo><msub><mi>c</mi><mrow><mi>j</mi><mo>−</mo><mn>5</mn></mrow></msub><mo stretchy="false" form="prefix">|</mo></mrow><annotation encoding="application/x-tex">|c_j-c_{j-5}|</annotation></semantics></math>，取中位数作为今天的波动尺度 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>u</mi><mi>t</mi></msub><annotation encoding="application/x-tex">u_t</annotation></semantics></math>。</p>
+<p>接着，程序把同一套寻峰规则独立运行两遍。第一遍在原曲线 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>t</mi></msub><mo>=</mo><msub><mi>c</mi><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">v_t=c_t</annotation></semantics></math> 上找峰。第二遍把曲线上下翻转，在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>t</mi></msub><mo>=</mo><mi>−</mi><msub><mi>c</mi><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">v_t=-c_t</annotation></semantics></math> 上找峰，找到的日期就是原曲线的谷。两遍各自按以下步骤搜索：</p>
+<ol type="1">
+<li><strong>寻找候选峰。</strong> 从首个有效且为正的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>u</mi><mi>t</mi></msub><annotation encoding="application/x-tex">u_t</annotation></semantics></math> 开始跟踪低点日 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ℓ</mi><annotation encoding="application/x-tex">\ell</annotation></semantics></math>。遇到更低或持平的值就更新 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>ℓ</mi><annotation encoding="application/x-tex">\ell</annotation></semantics></math>。当 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>t</mi></msub><mo>−</mo><msub><mi>v</mi><mi>ℓ</mi></msub><mo>≥</mo><mn>3</mn><msub><mi>u</mi><mi>t</mi></msub></mrow><annotation encoding="application/x-tex">v_t-v_\ell\ge 3u_t</annotation></semantics></math> 时，记候选峰日 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>p</mi><mo>=</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">p=t</annotation></semantics></math>；此后每创新高就更新 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>，清除已有触发。</li>
+<li><strong>回踩触发。</strong> 当 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>p</mi></msub><mo>−</mo><msub><mi>v</mi><mi>t</mi></msub><mo>≥</mo><mn>2</mn><msub><mi>u</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">v_p-v_t\ge 2u_p</annotation></semantics></math> 时，记触发日 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>=</mo><mi>t</mi></mrow><annotation encoding="application/x-tex">k=t</annotation></semantics></math>。若随后反弹至 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>t</mi></msub><mo>≥</mo><msub><mi>v</mi><mi>p</mi></msub><mo>−</mo><msub><mi>u</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">v_t\ge v_p-u_p</annotation></semantics></math>，则取消触发，等待下一次回踩。</li>
+<li><strong>确认峰值。</strong> 若触发后连续 5 个交易日均有 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>v</mi><mi>t</mi></msub><mo>&lt;</mo><msub><mi>v</mi><mi>p</mi></msub><mo>−</mo><msub><mi>u</mi><mi>p</mi></msub></mrow><annotation encoding="application/x-tex">v_t&lt;v_p-u_p</annotation></semantics></math>，则在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>k</mi><mo>+</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">k+5</annotation></semantics></math> 确认，峰值日记为 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>p</mi><annotation encoding="application/x-tex">p</annotation></semantics></math>，再从区间 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>p</mi><mo>,</mo><mi>k</mi><mo>+</mo><mn>5</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[p,k+5]</annotation></semantics></math> 内首次出现的最低点开始下一轮搜索。</li>
+</ol>
+<p><strong>20 日标签。</strong> 按信号日的 A3 趋势方向，上涨看峰、下跌看谷。若事件发生日在 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>t</mi><mo>,</mo><mi>t</mi><mo>+</mo><mn>19</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[t,t+19]</annotation></semantics></math> 内，则 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>t</mi></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">y_t=1</annotation></semantics></math>，待窗口结束且至少一个对应事件确认后可用。若窗口结束且所有对应候选点均已排除，则 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>y</mi><mi>t</mi></msub><mo>=</mo><mn>0</mn></mrow><annotation encoding="application/x-tex">y_t=0</annotation></semantics></math>。其余暂留空，每月仅用月初前已确定的标签训练。</p>
+<h3 id="模型训练">模型训练</h3>
+<p><strong>Core6 宏观因子得分。</strong> Core6 将以下六个因子的标准化得分等权平均。</p>
+<ol type="1">
+<li>美股相对欧股的平滑收益（<code>eq_us_eu_ewm20</code>）。</li>
+<li>美国相对欧元区和日本的经济意外指数（<code>cesi_rel_dxy_lvl</code>）。</li>
+<li>美国 7–10 年期企业债期权调整利差的 20 个交易日变化（<code>oas_7_10_d20</code>）。</li>
+<li>美国金融状况指数的四周变化（<code>nfci_d4w</code>）。</li>
+<li>欧元期货杠杆基金持仓的 52 周分位（<code>cot_eur_lev_rank52</code>）。</li>
+<li>日元期货杠杆基金持仓的 52 周分位（<code>cot_jpy_lev_rank52</code>）。 美股相对欧股收益、美国相对欧日的经济意外指数（CESI）、美国 7–10 年期企业债信用利差的 20 日变化、美国金融状况指数（NFCI）的四周变化，这四项均以 0 为中性值，正向计分。欧元和日元杠杆基金持仓的 52 周分位均以 0.5 为中性值，反向计分。各因子先减去中性值，再除以该偏差含当日在内的滚动 RMS（窗口为 1,260 个交易日，至少需 252 个有效观测），并按上述方向调整符号。定向后直接取六项得分的均值，即为当日 Core6（此处不再做软压缩），得分越高，表示宏观信号越支持美元走强。</li>
+</ol>
+<p><strong>共同输入。</strong> 预测时，linear20 和 tcn120 均使用 A3（低频近似）与 D3（第三级细节）：每日取截至当日收盘可重构的这两个分量的末端对数收益，拼成最近 120 日的 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>120</mn><mo>×</mo><mn>2</mn></mrow><annotation encoding="application/x-tex">120\times2</annotation></semantics></math> 序列，整体乘以样本日方向 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>s</mi><mi>t</mi></msub><annotation encoding="application/x-tex">s_t</annotation></semantics></math>。两列宏观输入 support、support_change 分别为原始 Core6 宏观因子得分及其五日变化，均乘以 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>s</mi><mi>t</mi></msub><annotation encoding="application/x-tex">s_t</annotation></semantics></math>。</p>
+<p><strong>linear20。</strong> 在每个价格通道上分别截取最近 5 日和 20 日，将收益从零开始累计为路径 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>P</mi><mi>j</mi></msub><annotation encoding="application/x-tex">P_j</annotation></semantics></math>。每段提取终值 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>P</mi><mi>L</mi></msub><annotation encoding="application/x-tex">P_L</annotation></semantics></math>、自最高点回落 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mrow><mi mathvariant="normal">max</mi><mo>&#8289;</mo></mrow><mi>j</mi></msub><msub><mi>P</mi><mi>j</mi></msub><mo>−</mo><msub><mi>P</mi><mi>L</mi></msub></mrow><annotation encoding="application/x-tex">\max_jP_j-P_L</annotation></semantics></math>、自最低点回升 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>P</mi><mi>L</mi></msub><mo>−</mo><msub><mrow><mi mathvariant="normal">min</mi><mo>&#8289;</mo></mrow><mi>j</mi></msub><msub><mi>P</mi><mi>j</mi></msub></mrow><annotation encoding="application/x-tex">P_L-\min_jP_j</annotation></semantics></math>，极值包含起点零。加上两列宏观量support、support_change，特征矩阵共 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mn>2</mn><mo>+</mo><mn>2</mn><mo>×</mo><mn>2</mn><mo>×</mo><mn>3</mn><mo>=</mo><mn>14</mn></mrow><annotation encoding="application/x-tex">2+2\times2\times3=14</annotation></semantics></math> 列。用训练集拟合 StandardScaler，再训练 LogisticRegression（<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>C</mi><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">C=1</annotation></semantics></math>，最多 500 次迭代）。</p>
+<p><strong>tcn120。</strong> 将完整的 A3、D3 双通道序列送入五个因果卷积块，每块两层核宽 3 的卷积，膨胀率依次为 1、2、4、8、16，输出通道数为 4。将最后时点的四维表示与两列宏观量拼接，经线性层与 sigmoid 输出事件概率。价格通道与宏观列分别用训练集标准化。训练采用二元交叉熵、AdamW、学习率 0.002、权重衰减 0.01、批量 64、12 轮，随机种子为 42。</p>
+<p><strong>预警时点。</strong> 第 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mi>t</mi><annotation encoding="application/x-tex">t</annotation></semantics></math> 日收盘后，用截至该收盘可得的 Core6 得分、五日变化及 A3、D3 序列计算当天的预警概率 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>p</mi><mi>t</mi></msub><annotation encoding="application/x-tex">p_t</annotation></semantics></math>。预测目标是含当天的 20 个交易日 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mo stretchy="false" form="prefix">[</mo><mi>t</mi><mo>,</mo><mi>t</mi><mo>+</mo><mn>19</mn><mo stretchy="false" form="postfix">]</mo></mrow><annotation encoding="application/x-tex">[t,t+19]</annotation></semantics></math> 内是否出现对应峰谷。当天即使恰好是峰谷，也要等以后确认才知道。预警达到门槛时，执行层据此调整 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">t+1</annotation></semantics></math> 收盘生效的目标仓位。</p>
+<p><strong>按月重训与 Q75。</strong> 每月初以所有标签成熟日早于当月首日的有效样本构成扩展训练集（至少 200 条），重新拟合标准化参数与两个模型，固定用于当月。对训练集和预测月采用相同的等权概率平均：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>p</mi><mi>t</mi></msub><mo>=</mo><mo stretchy="false" form="prefix">(</mo><msubsup><mi>p</mi><mi>t</mi><mrow><mi>l</mi><mi>i</mi><mi>n</mi><mi>e</mi><mi>a</mi><mi>r</mi><mn>20</mn></mrow></msubsup><mo>+</mo><msubsup><mi>p</mi><mi>t</mi><mrow><mi>t</mi><mi>c</mi><mi>n</mi><mn>120</mn></mrow></msubsup><mo stretchy="false" form="postfix">)</mo><mi>/</mi><mn>2</mn><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>b</mi><mi>m</mi></msub><mo>=</mo><msub><mi>Q</mi><mn>0.75</mn></msub><mo stretchy="false" form="prefix">{</mo><msubsup><mi>p</mi><mi>i</mi><mrow><mo stretchy="false" form="prefix">(</mo><mi>m</mi><mo stretchy="false" form="postfix">)</mo></mrow></msubsup><mo>:</mo><mi>i</mi><mo>∈</mo><msub><mrow><mi mathvariant="normal">T</mi><mi mathvariant="normal">r</mi><mi mathvariant="normal">a</mi><mi mathvariant="normal">i</mi><mi mathvariant="normal">n</mi></mrow><mi>m</mi></msub><mo stretchy="false" form="postfix">}</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>A</mi><mi>t</mi></msub><mo>=</mo><mn mathvariant="bold">𝟏</mn><mo stretchy="false" form="prefix">[</mo><msub><mi>p</mi><mi>t</mi></msub><mo>≥</mo><msub><mi>b</mi><mi>m</mi></msub><mo stretchy="false" form="postfix">]</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+p_t=(p_t^{linear20}+p_t^{tcn120})/2,\qquad
+b_m=Q_{0.75}\{p_i^{(m)}:i\in\mathrm{Train}_m\},\qquad
+A_t=\mathbf1[p_t\ge b_m].
+</annotation></semantics></math></p>
+<p>Q75为每月初，用刚重训的 ens50 给本月训练集中的每个历史样本重新计算预警概率，将这些概率从低到高排列，取第 75 百分位数作为当月门槛 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>b</mi><mi>m</mi></msub><annotation encoding="application/x-tex">b_m</annotation></semantics></math>。例如，若本月算得 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>b</mi><mi>m</mi></msub><mo>=</mo><mn>0.48</mn></mrow><annotation encoding="application/x-tex">b_m=0.48</annotation></semantics></math>，则当天预警概率达到 48% 就报警。门槛整月固定。</p>
+<figure>
+<img src="v4/outputs/ens50_event_window.png" alt="A3 累计对数收益曲线与 ens50 逐日报警" />
+<figcaption aria-hidden="true">A3 累计对数收益曲线与 ens50 逐日报警</figcaption>
+</figure>
+<p><strong>图 3　A3 趋势曲线上的峰谷与 ens50 逐日报警（2023 年）。</strong> 上图蓝线为 A3 累计对数收益，三角标记这条曲线的峰日和谷日，空心圆标记事后确认日。图中仅展示发生日与确认日都在 2023 年的事件。下图橙点和绿点分别标记峰预警日和谷预警日，包含命中和未命中的报警。</p>
+<p><strong>逐年峰谷预警表现。</strong> 用月度 Q75 将每日预测划分为报警或未报警，全部分类准确率为判断正确的报警日与未报警日之和除以有效日数。橙线为报警准确率：只在当年报警日中，统计窗口内确实出现对应峰谷的比例。灰线为无条件事件率：在当年全部有效预测日中，统计同一事件的比例。两者都按预测日计数。2019 年没有报警，故橙线在该年留空。按信号日归年，只计事后已成熟标签，2026 年信号截至 10 月 16 日。</p>
+<p>全期 3,723 个有效日中，正确报警 317 日、误报 250 日、正确未报 2,089 日、漏报 1,067 日。全部分类准确率为 64.6%，始终不报的准确率为 62.8%。只看报警日，命中率为 317/567 = 55.9%，同期无条件事件率为 37.2%。以上按预测日计数，同一拐点可落入多个相邻预测窗口。</p>
+<figure>
+<img src="v4/outputs/v4_risk_yearly.png" alt="峰谷预警逐年评估" />
+<figcaption aria-hidden="true">峰谷预警逐年评估</figcaption>
+</figure>
+<h2 id="分仓执行与波动率控制">4　分仓执行与波动率控制</h2>
+<p><strong>H5d。</strong> 每日先移除到期分仓，检查老仓，再按当天方向开一份基础规模为 0.20 的新仓。每份自开仓日起最多持有五个交易日，第六日到期。多空分仓可同时存在，组合取带符号净额。若到期分仓和新仓同向且规模相等，净额保持不变。</p>
+<p><strong>R2a_Soft。</strong> 当 峰谷预警模型 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>A</mi><mi>t</mi></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">A_t=1</annotation></semantics></math> 且分仓方向等于 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>s</mi><mi>t</mi></msub><annotation encoding="application/x-tex">s_t</annotation></semantics></math>，新仓规模从 0.20 降至 0.10；符合条件且尚未执行过持仓减半的老仓，在当前规模上乘 0.5。入场折扣与持仓减半分别记账。因此，以 0.10 入场的分仓，后续遇到同向报警仍可降至 0.05，此后持有至到期。逆当前趋势的分仓按原规模处理。</p>
+<p><strong>Vol_L1。</strong> 确定基础仓位后，再由 Vol_L1 按 DXY 的波动率调整仓位大小。 设 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><msub><mi>W</mi><mi>t</mi></msub><annotation encoding="application/x-tex">W_t</annotation></semantics></math> 为当日分仓净额，<math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>r</mi><mi>t</mi></msub><mo>=</mo><msub><mi>C</mi><mi>t</mi></msub><mi>/</mi><msub><mi>C</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo>−</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">r_t=C_t/C_{t-1}-1</annotation></semantics></math> 为 DXY 收盘收益。用含当日收益的指数加权标准差估计年化波动率：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mover><mi>σ</mi><mo accent="true">̂</mo></mover><mi>t</mi></msub><mo>=</mo><msqrt><mn>252</mn></msqrt><mspace width="0.167em"></mspace><msub><mrow><mi mathvariant="normal">E</mi><mi mathvariant="normal">W</mi><mi mathvariant="normal">M</mi><mi mathvariant="normal">S</mi><mi mathvariant="normal">t</mi><mi mathvariant="normal">d</mi></mrow><mrow><mi>s</mi><mi>p</mi><mi>a</mi><mi>n</mi><mo>=</mo><mn>20</mn></mrow></msub><mo stretchy="false" form="prefix">(</mo><mi>r</mi><msub><mo stretchy="false" form="postfix">)</mo><mi>t</mi></msub><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>L</mi><mi>t</mi></msub><mo>=</mo><mrow><mi mathvariant="normal">clip</mi><mo>&#8289;</mo></mrow><mo stretchy="false" form="prefix">(</mo><mn>0.08</mn><mi>/</mi><msub><mover><mi>σ</mi><mo accent="true">̂</mo></mover><mi>t</mi></msub><mo>,</mo><mn>0</mn><mo>,</mo><mn>1</mn><mo stretchy="false" form="postfix">)</mo><mo>,</mo><mspace width="2.0em"></mspace><msub><mi>P</mi><mrow><mi>t</mi><mo>+</mo><mn>1</mn></mrow></msub><mo>=</mo><msub><mi>W</mi><mi>t</mi></msub><msub><mi>L</mi><mi>t</mi></msub><mi>.</mi></mrow><annotation encoding="application/x-tex">
+\hat\sigma_t=\sqrt{252}\,\mathrm{EWMStd}_{span=20}(r)_t,\qquad
+L_t=\operatorname{clip}(0.08/\hat\sigma_t,0,1),\qquad P_{t+1}=W_t L_t.
+</annotation></semantics></math></p>
+<p>至少使用 20 个有效收益观测，波动率缺失或为零时取 <math display="inline" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msub><mi>L</mi><mi>t</mi></msub><mo>=</mo><mn>1</mn></mrow><annotation encoding="application/x-tex">L_t=1</annotation></semantics></math>。年化目标为 8%，仓位乘数上限为 1。H5d 的回撤刹车窗口为零。目标仓位在下一交易日收盘生效，此后赚取下一段收盘到收盘收益。按净仓位变动计单边 2 bp 成本：</p>
+<p><math display="block" xmlns="http://www.w3.org/1998/Math/MathML"><semantics><mrow><msubsup><mi>r</mi><mi>t</mi><mrow><mi>n</mi><mi>e</mi><mi>t</mi></mrow></msubsup><mo>=</mo><msub><mi>P</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><msub><mi>r</mi><mi>t</mi></msub><mo>−</mo><mn>0.0002</mn><mo stretchy="false" form="prefix">|</mo><msub><mi>P</mi><mi>t</mi></msub><mo>−</mo><msub><mi>P</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy="false" form="prefix">|</mo><mo>,</mo><mspace width="2.0em"></mspace><mi>N</mi><mi>A</mi><msub><mi>V</mi><mi>t</mi></msub><mo>=</mo><mi>N</mi><mi>A</mi><msub><mi>V</mi><mrow><mi>t</mi><mo>−</mo><mn>1</mn></mrow></msub><mo stretchy="false" form="prefix">(</mo><mn>1</mn><mo>+</mo><msubsup><mi>r</mi><mi>t</mi><mrow><mi>n</mi><mi>e</mi><mi>t</mi></mrow></msubsup><mo stretchy="false" form="postfix">)</mo><mi>.</mi></mrow><annotation encoding="application/x-tex">
+r_t^{net}=P_{t-1}r_t-0.0002|P_t-P_{t-1}|,\qquad
+NAV_t=NAV_{t-1}(1+r_t^{net}).
+</annotation></semantics></math></p>
+<figure>
+<img src="v4/outputs/h5_tranche_window.png" alt="图 4" />
+<figcaption aria-hidden="true">图 4</figcaption>
+</figure>
+<p><strong>图 4</strong>　2023-02-02 至 2023-02-16。沿同一行可追踪一份分仓；例如 02-07 开仓时因报警降至 10%，02-08 持仓再减至 5%（均为绝对规模）。空白表示该分仓尚未开立或已经到期。下图比较合计净额、波动率调整后的目标与次日生效仓位。</p>
+<h2 id="回测评估">5　回测评估</h2>
+<p><strong>峰谷预警。</strong></p>
+<table>
+<colgroup>
+<col style="width: 11%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+<col style="width: 14%" />
+</colgroup>
+<thead>
+<tr>
+<th>区间</th>
+<th style="text-align: right;">有效日数</th>
+<th style="text-align: right;">事件率</th>
+<th style="text-align: right;">ROC AUC</th>
+<th style="text-align: right;">报警日数</th>
+<th style="text-align: right;">报警命中率</th>
+<th style="text-align: right;">提升倍数</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2012–2026</td>
+<td style="text-align: right;">3723</td>
+<td style="text-align: right;">37.2%</td>
+<td style="text-align: right;">0.686</td>
+<td style="text-align: right;">567</td>
+<td style="text-align: right;">55.9%</td>
+<td style="text-align: right;">1.50</td>
+</tr>
+<tr>
+<td>2012–2015</td>
+<td style="text-align: right;">1008</td>
+<td style="text-align: right;">40.8%</td>
+<td style="text-align: right;">0.655</td>
+<td style="text-align: right;">132</td>
+<td style="text-align: right;">61.4%</td>
+<td style="text-align: right;">1.50</td>
+</tr>
+<tr>
+<td>2016–2022</td>
+<td style="text-align: right;">1763</td>
+<td style="text-align: right;">34.4%</td>
+<td style="text-align: right;">0.674</td>
+<td style="text-align: right;">259</td>
+<td style="text-align: right;">55.2%</td>
+<td style="text-align: right;">1.61</td>
+</tr>
+<tr>
+<td>2023–2026</td>
+<td style="text-align: right;">952</td>
+<td style="text-align: right;">38.6%</td>
+<td style="text-align: right;">0.725</td>
+<td style="text-align: right;">176</td>
+<td style="text-align: right;">52.8%</td>
+<td style="text-align: right;">1.37</td>
+</tr>
+</tbody>
+</table>
+<p><strong>最终策略与 DXY 买入持有。</strong> 各区间独立统计，交易日按 252 日年化，夏普采用零无风险利率；换手为每日净仓位变动绝对值的年化合计。2026 年为截至 10 月 16 日的部分年度。</p>
+<table style="width:100%;">
+<colgroup>
+<col style="width: 10%" />
+<col style="width: 10%" />
+<col style="width: 13%" />
+<col style="width: 13%" />
+<col style="width: 13%" />
+<col style="width: 13%" />
+<col style="width: 13%" />
+<col style="width: 13%" />
+</colgroup>
+<thead>
+<tr>
+<th>区间</th>
+<th>组合</th>
+<th style="text-align: right;">累计收益</th>
+<th style="text-align: right;">年化收益</th>
+<th style="text-align: right;">年化波动</th>
+<th style="text-align: right;">夏普</th>
+<th style="text-align: right;">最大回撤</th>
+<th style="text-align: right;">年化换手</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>2012–2026</td>
+<td>V4 · R2a_Soft</td>
+<td style="text-align: right;">115.03%</td>
+<td style="text-align: right;">5.32%</td>
+<td style="text-align: right;">5.15%</td>
+<td style="text-align: right;">1.03</td>
+<td style="text-align: right;">-8.28%</td>
+<td style="text-align: right;">24.8 倍</td>
+</tr>
+<tr>
+<td>2012–2026</td>
+<td>DXY</td>
+<td style="text-align: right;">27.79%</td>
+<td style="text-align: right;">1.67%</td>
+<td style="text-align: right;">6.70%</td>
+<td style="text-align: right;">0.28</td>
+<td style="text-align: right;">-16.11%</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>2012–2015</td>
+<td>V4 · R2a_Soft</td>
+<td style="text-align: right;">16.03%</td>
+<td style="text-align: right;">3.79%</td>
+<td style="text-align: right;">5.42%</td>
+<td style="text-align: right;">0.71</td>
+<td style="text-align: right;">-8.28%</td>
+<td style="text-align: right;">27.2 倍</td>
+</tr>
+<tr>
+<td>2012–2015</td>
+<td>DXY</td>
+<td style="text-align: right;">23.92%</td>
+<td style="text-align: right;">5.51%</td>
+<td style="text-align: right;">6.94%</td>
+<td style="text-align: right;">0.81</td>
+<td style="text-align: right;">-6.87%</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>2016–2022</td>
+<td>V4 · R2a_Soft</td>
+<td style="text-align: right;">53.83%</td>
+<td style="text-align: right;">6.35%</td>
+<td style="text-align: right;">5.06%</td>
+<td style="text-align: right;">1.24</td>
+<td style="text-align: right;">-7.74%</td>
+<td style="text-align: right;">23.5 倍</td>
+</tr>
+<tr>
+<td>2016–2022</td>
+<td>DXY</td>
+<td style="text-align: right;">4.85%</td>
+<td style="text-align: right;">0.68%</td>
+<td style="text-align: right;">6.68%</td>
+<td style="text-align: right;">0.13</td>
+<td style="text-align: right;">-14.26%</td>
+<td style="text-align: right;">—</td>
+</tr>
+<tr>
+<td>2023–2026</td>
+<td>V4 · R2a_Soft</td>
+<td style="text-align: right;">20.48%</td>
+<td style="text-align: right;">5.05%</td>
+<td style="text-align: right;">5.05%</td>
+<td style="text-align: right;">1.00</td>
+<td style="text-align: right;">-5.62%</td>
+<td style="text-align: right;">24.6 倍</td>
+</tr>
+<tr>
+<td>2023–2026</td>
+<td>DXY</td>
+<td style="text-align: right;">-1.65%</td>
+<td style="text-align: right;">-0.44%</td>
+<td style="text-align: right;">6.48%</td>
+<td style="text-align: right;">-0.04</td>
+<td style="text-align: right;">-12.66%</td>
+<td style="text-align: right;">—</td>
+</tr>
+</tbody>
+</table>
+<figure>
+<img src="v4/outputs/nav_H5_20120104_20261016.png" alt="2012–2026 年 H5d 净值、回撤和相对 DXY 收益" />
+<figcaption aria-hidden="true">2012–2026 年 H5d 净值、回撤和相对 DXY 收益</figcaption>
+</figure>
+<p>净值图中 R2a_Soft 为本文策略，R2a 为同向报警时停止新开仓的对照。</p>
+<h3 id="实现索引">实现索引</h3>
+<p>以下脚本使用本目录保存的历史因子组得分与逐日报警回放原版 V4 策略。</p>
+<ul>
+<li><a href="src/run_eng5_mute_pre2023.py">历史因子组输入</a> 读取冻结的 eng5 历史数据。</li>
+<li><a href="src/backtest.py">三年 RMS 缩放、E2 分支合成及分仓执行</a> 生成方向信号，并结合存档预警应用减仓规则。</li>
+<li><a href="src/backtest.py">波动率与净收益</a> 计算仓位乘数、交易成本和逐日净收益。</li>
+<li><a href="v4/strategy.py">V4 策略入口</a> 提供报告使用的 H5d、R2a_Soft 组合。<a href="v4/plot_strategy_nav.py">净值绘图</a> 调用该入口，<a href="src/metrics.py">分期评估</a> 计算回测指标。</li>
+</ul>
+</body></html>

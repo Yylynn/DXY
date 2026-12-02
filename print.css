@@ -1,0 +1,33 @@
+/* 在 VS Code 修改并保存，然后刷新浏览器，按 Ctrl+P 查看分页。 */
+@page { size: A4; margin: 15mm 9mm; }
+body {
+  font-family: "Microsoft YaHei", sans-serif;
+  font-size: 11pt; /* 正文字号 */
+  line-height: 1.55; /* 行距 */
+  color: #202938;
+}
+h1 { font-size: 21pt; }
+h2 { font-size: 16pt; }
+h3 { font-size: 13pt; }
+h1, h2, h3, h4 { break-after: avoid; }
+li, tr, figure, math[display="block"] { break-inside: avoid; }
+p { orphans: 3; widows: 3; }
+figure { margin: 3mm 0; }
+figure:has(+ p > strong:first-child) { break-after: avoid; }
+figcaption { display: none; } /* 报告自带图注 */
+img { display: block; width: 100%; height: auto; margin: auto; }
+/* 单图宽度。100% 表示占满正文宽度，可改成 85% 等。 */
+img[src$="ens50_event_window.png"] { width: 100%; }
+img[src$="h5_tranche_window.png"] { width: 100%; }
+table { width: 100%; border-collapse: collapse; font-size: 9.5pt; }
+/* 第一张因子表的列宽 */
+table:first-of-type { table-layout: fixed; }
+table:first-of-type th:nth-child(1), table:first-of-type td:nth-child(1) { width: 6%; }
+table:first-of-type th:nth-child(2), table:first-of-type td:nth-child(2) { width: 25%; }
+table:first-of-type th:nth-child(3), table:first-of-type td:nth-child(3) { width: 36%; }
+table:first-of-type th:nth-child(4), table:first-of-type td:nth-child(4) { width: 33%; }
+th, td { padding: 3px; border-bottom: 1px solid #ccc; }
+a { color: inherit; }
+.page-break { break-before: page; }
+@media print { h2 ~ h2 { break-before: page; } }
+@media screen { body { max-width: 184mm; margin: 12mm auto; padding: 0 12px; } }
